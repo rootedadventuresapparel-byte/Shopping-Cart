@@ -1,0 +1,193 @@
+<!-- Simple Shopping Cart: HTML + CSS + JS (single-file example) -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Store with Cart</title>
+  <style>
+    /* Minimal styles */
+    .product { border:1px solid #ddd; padding:12px; margin:8px; display:inline-block; width:200px; vertical-align:top;}
+    .cart-toggle { position:fixed; right:16px; top:16px; background:#0077cc; color:#fff; padding:8px 12px; border-radius:6px; cursor:pointer;}
+    .cart-panel { position:fixed; right:16px; top:56px; width:320px; max-height:70vh; overflow:auto; background:#fff; border:1px solid #ccc; box-shadow:0 6px 20px rgba(0,0,0,.1); padding:12px; display:none; z-index:1000;}
+    .cart-item { display:flex; justify-content:space-between; gap:8px; padding:6px 0; border-bottom:1px dashed #eee;}
+    .cart-summary { margin-top:12px; display:flex; justify-content:space-between; align-items:center;}
+    button { cursor:pointer; }
+    .qty-input { width:48px; }
+  </style>
+</head>
+<body>
+
+<!-- Products (example) -->
+<div id="products">
+  <div class="product" data-id="p1" data-name="Stay Wild Hoodie" data-price="49.99">
+    <h4>Stay Wild Hoodie</h4>
+    <p>Soft unisex fit. Cozy for campfire nights.</p>
+    <p><strong>$49.99</strong></p>
+    <button class="add-to-cart">Add to cart</button>
+  </div>
+
+  <div class="product" data-id="p2" data-name="Camp Mug" data-price="12.50">
+    <h4>Camp Mug</h4>
+    <p>Enamel mug — perfect for coffee by the fire.</p>
+    <p><strong>$12.50</strong></p>
+    <button class="add-to-cart">Add to cart</button>
+  </div>
+</div>
+
+<!-- Cart toggle & panel -->
+<div class="cart-toggle">Cart (<span id="cart-count">0</span>)</div>
+<div class="cart-panel" id="cart-panel">
+  <h3>Your Cart</h3>
+  <div id="cart-items"></div>
+  <div class="cart-summary">
+    <div><strong>Total:</strong> $<span id="cart-total">0.00</span></div>
+    <div>
+      <button id="clear-cart">Clear</button>
+      <button id="checkout">Checkout</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // Utilities
+  const $ = s => document.querySelector(s);
+  const $$ = s => Array.from(document.querySelectorAll(s));
+
+  // Cart management using localStorage
+  const CART_KEY = 'site_cart_v1';
+
+  function loadCart() {
+    try { return JSON.parse(localStorage.getItem(CART_KEY) || '[]'); }
+    catch { return []; }
+  }
+  function saveCart(cart) {
+    localStorage.setItem(CART_KEY, JSON.stringify(cart));
+    renderCart();
+  }
+
+  function findItem(cart, id) {
+    return cart.find(i => i.id === id);
+  }
+
+  function addToCart(product) {
+    const cart = loadCart();
+    const item = findItem(cart, product.id);
+    if (item) item.qty += 1;
+    else cart.push({ ...product, qty: 1 });
+    saveCart(cart);
+  }
+
+  function setQty(id, qty) {
+    const cart = loadCart();
+    const item = findItem(cart, id);
+    if (!item) return;
+    item.qty = Math.max(0, Math.floor(qty));
+    const newCart = cart.filter(i => i.qty > 0);
+    saveCart(newCart);
+  }
+
+  function removeItem(id) {
+    const cart = loadCart().filter(i => i.id !== id);
+    saveCart(cart);
+  }
+
+  function clearCart() {
+    saveCart([]);
+  }
+
+  function cartTotals(cart) {
+    const count = cart.reduce((s, i) => s + i.qty, 0);
+    const total = cart.reduce((s, i) => s + i.qty * parseFloat(i.price), 0);
+    return { count, total };
+  }
+
+  // Rendering
+  function renderCart() {
+    const cart = loadCart();
+    const elItems = $('#cart-items');
+    elItems.innerHTML = cart.length ? cart.map(i => `
+      <div class="cart-item" data-id="${i.id}">
+        <div style="flex:1;">
+          <div><strong>${escapeHtml(i.name)}</strong></div>
+          <div style="font-size:.9em;color:#666;">$${parseFloat(i.price).toFixed(2)} each</div>
+        </div>
+        <div style="text-align:right;">
+          <input class="qty-input" type="number" min="0" value="${i.qty}" data-id="${i.id}" />
+          <div style="margin-top:6px;"><button data-remove="${i.id}">Remove</button></div>
+        </div>
+      </div>`).join('') : '<p>Your cart is empty.</p>';
+
+    const totals = cartTotals(cart);
+    $('#cart-count').textContent = totals.count;
+    $('#cart-total').textContent = totals.total.toFixed(2);
+
+    // attach listeners for qty inputs and remove buttons
+    $$('.qty-input').forEach(input => {
+      input.addEventListener('change', e => {
+        setQty(e.target.dataset.id, Number(e.target.value || 0));
+      });
+    });
+    $$('[data-remove]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        removeItem(e.target.dataset.remove);
+      });
+    });
+  }
+
+  // Basic XSS-safe escape for product names
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+  }
+
+  // Wire up add-to-cart buttons
+  $$('.add-to-cart').forEach(btn => {
+    btn.addEventListener('click', e => {
+      const p = e.target.closest('.product');
+      const product = {
+        id: p.dataset.id,
+        name: p.dataset.name,
+        price: p.dataset.price
+      };
+      addToCart(product);
+    });
+  });
+
+  // Toggle cart panel
+  $('.cart-toggle').addEventListener('click', () => {
+    const panel = $('#cart-panel');
+    panel.style.display = panel.style.display === 'block' ? 'none' : 'block';
+  });
+
+  // Clear & Checkout
+  $('#clear-cart').addEventListener('click', () => clearCart());
+
+  $('#checkout').addEventListener('click', () => {
+    const cart = loadCart();
+    if (!cart.length) { alert('Cart is empty'); return; }
+
+    // TODO: Replace the following with your server/payment integration.
+    // Example: POST /api/checkout with cart payload, then redirect to payment page.
+    fetch('/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cart })
+    }).then(r => {
+      if (r.ok) return r.json();
+      throw new Error('Checkout failed');
+    }).then(data => {
+      // Server should respond with a payment/session URL or order confirmation.
+      // For demonstration we'll clear the cart and show a message.
+      clearCart();
+      alert('Checkout started. Server response: ' + JSON.stringify(data));
+    }).catch(err => {
+      console.error(err);
+      alert('Checkout error: ' + err.message);
+    });
+  });
+
+  // initial render
+  renderCart();
+})();
+</script>
